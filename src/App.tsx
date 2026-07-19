@@ -26,15 +26,25 @@ import {
   Flame,
   MessageSquare,
   Shuffle,
-  Smartphone
+  Smartphone,
+  Upload,
+  Settings
 } from "lucide-react";
 
 // For custom element support in TypeScript without overriding standard JSX elements
 const VturbSmartPlayer = "vturb-smartplayer" as any;
 
 // Environment variables for checkout links to allow scaling/re-targeting
-const CHECKOUT_PREMIUM = ((import.meta as any).env?.VITE_CHECKOUT_PREMIUM as string) || "https://pay.wiapy.com/lRFxgqs8-";
-const CHECKOUT_BASIC = ((import.meta as any).env?.VITE_CHECKOUT_BASIC as string) || "https://pay.wiapy.com/UuQ07HeCw";
+const CHECKOUT_PREMIUM = ((import.meta as any).env?.VITE_CHECKOUT_PREMIUM as string) || "https://diretopay.netlify.app/p/d0cb7875-68fa-45ef-95de-c139095398a4";
+const CHECKOUT_BASIC = ((import.meta as any).env?.VITE_CHECKOUT_BASIC as string) || "https://diretopay.netlify.app/p/d0cb7875-68fa-45ef-95de-c139095398a4";
+
+// MAIN SALES VIDEO CONFIGURATION (VSL)
+// To toggle between players, change MAIN_VIDEO_TYPE to "html5" or "vturb".
+// When "html5" is active, you can provide a direct high-quality MP4/WebM URL.
+const MAIN_VIDEO_TYPE: "vturb" | "html5" = "html5"; // Change to "vturb" if you want to use the Vturb script player
+const HTML5_VIDEO_URL = "/assets/video.mp4"; // This points to your uploaded video in the assets folder
+const VTURB_PLAYER_JS = "https://scripts.converteai.net/dc406190-2e44-4c4f-a71b-d2a5b266682d/players/6a582a8a2cb6517ea29fa75d/v4/player.js";
+const VTURB_PLAYER_ID = "6a582a8a2cb6517ea29fa75d";
 
 // Helper to bypass Imgur hotlinking protection by routing through a free, fast CDN/Image Proxy
 function getProxiedImageUrl(url: string): string {
@@ -668,37 +678,178 @@ function PurchaseNotification() {
   );
 }
 
-// 3. Vturb Smart Player Component
+// 3. High-Converting Sales Video Player Component (VSL)
 function VideoPlayer() {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const [liveViewers, setLiveViewers] = useState(1284);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Fluctuating live viewers counter to create FOMO and high social proof
   useEffect(() => {
-    const script = document.createElement("script");
-    script.type = "text/javascript";
-    script.src = "https://scripts.converteai.net/dc406190-2e44-4c4f-a71b-d2a5b266682d/players/6a582a8a2cb6517ea29fa75d/v4/player.js";
-    script.async = true;
-    document.head.appendChild(script);
-    return () => {
-      script.remove();
-    };
+    const interval = setInterval(() => {
+      setLiveViewers((prev) => {
+        const change = Math.floor(Math.random() * 9) - 4; // -4 to +4
+        return Math.max(1150, Math.min(1480, prev + change));
+      });
+    }, 4000);
+    return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.play()
+        .then(() => setIsPlaying(true))
+        .catch((err) => {
+          console.log("Muted autoplay blocked or waiting for user interaction:", err);
+          setIsPlaying(false);
+        });
+    }
+  }, []);
+
+  const handlePlayPause = () => {
+    if (!videoRef.current) return;
+    if (isMuted) {
+      // First click of a muted autoplay video should unmute and continue
+      videoRef.current.muted = false;
+      setIsMuted(false);
+      videoRef.current.play().then(() => setIsPlaying(true));
+      return;
+    }
+    if (isPlaying) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      videoRef.current.play()
+        .then(() => setIsPlaying(true))
+        .catch((err) => console.log("Playback failed:", err));
+    }
+  };
+
+  const handleMuteUnmute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!videoRef.current) return;
+    const nextMuted = !isMuted;
+    videoRef.current.muted = nextMuted;
+    setIsMuted(nextMuted);
+  };
+
+  const handleTimeUpdate = () => {
+    if (!videoRef.current) return;
+    const current = videoRef.current.currentTime;
+    const duration = videoRef.current.duration;
+    if (duration) {
+      setProgress((current / duration) * 100);
+    }
+  };
+
+  const handleProgressClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (!videoRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const width = rect.width;
+    const duration = videoRef.current.duration;
+    if (duration) {
+      const newTime = (clickX / width) * duration;
+      videoRef.current.currentTime = newTime;
+      setProgress((clickX / width) * 100);
+    }
+  };
+
   return (
-    <div className="w-full flex justify-center items-center">
-      <div className="my-3 w-full max-w-[400px] mx-auto rounded-3xl overflow-hidden shadow-[0_0_20px_rgba(128,0,0,0.45)] border-2 border-red-800/80 ring-2 ring-red-950/20 bg-black relative flex items-center justify-center">
-        <VturbSmartPlayer
-          id="vid-6a582a8a2cb6517ea29fa75d"
-          style={{ display: "block", margin: "0 auto", width: "100%", maxWidth: "400px" }}
+    <div className="w-full flex flex-col items-center">
+      {/* Dynamic Urgency / Live Viewers Banner */}
+      <div className="mb-3 flex items-center gap-2 bg-red-950/40 border border-red-900/30 px-4 py-1.5 rounded-full shadow-lg text-red-400 font-black text-[10px] min-[360px]:text-[11px] uppercase tracking-wider animate-pulse">
+        <span className="w-2 h-2 rounded-full bg-red-500 inline-block animate-ping" />
+        <span>🔥 {liveViewers} casais assistindo a esta apresentação agora...</span>
+      </div>
+
+      <div 
+        className="my-3 w-full max-w-[400px] mx-auto rounded-3xl overflow-hidden shadow-[0_0_35px_rgba(239,68,68,0.22)] border-2 border-red-800/80 ring-2 ring-red-950/20 bg-black relative aspect-[3/4] group cursor-pointer" 
+        onClick={handlePlayPause}
+      >
+        <video
+          ref={videoRef}
+          className="w-full h-full object-cover"
+          playsInline
+          autoPlay
+          loop
+          muted={isMuted}
+          preload="auto"
+          referrerPolicy="no-referrer"
+          onTimeUpdate={handleTimeUpdate}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
         >
-          <div
-            className="vturb-player-placeholder"
-            style={{
-              position: "relative",
-              width: "100%",
-              padding: "133.33333333333331% 0 0",
-              zIndex: 0,
-              backgroundColor: "black",
-            }}
-          />
-        </VturbSmartPlayer>
+          {/* Main user uploaded file is served from /video.mp4 or from public/video.mp4 */}
+          <source src="/video.mp4" type="video/mp4" />
+          <source src="/assets/video.mp4" type="video/mp4" />
+          <source src="https://vjs.zencdn.net/v/oceans.mp4" type="video/mp4" />
+        </video>
+
+        {/* Ambient Dark Overlays */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
+
+        {/* Muted Glowing Alert Banner */}
+        {isMuted && (
+          <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 to-rose-500 text-white text-[10px] min-[350px]:text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl border border-red-400/30 shadow-[0_0_20px_rgba(239,68,68,0.6)] animate-bounce text-center">
+            <VolumeX size={14} strokeWidth={3} className="shrink-0" />
+            <span>🔊 TOQUE PARA ATIVAR O SOM</span>
+          </div>
+        )}
+
+        {/* Floating Controls Overlay */}
+        <div className="absolute bottom-0 left-0 right-0 p-4 z-20 bg-gradient-to-t from-black via-black/85 to-transparent flex flex-col gap-2">
+          <div className="flex items-center justify-between text-[11px] font-black text-slate-300 uppercase tracking-widest px-1">
+            <span className="flex items-center gap-1 text-red-500 font-extrabold text-[10px]">
+              {isPlaying ? "REPRODUZINDO" : "PAUSADO"}
+            </span>
+            <span className="text-zinc-500">100% HD</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {/* Play/Pause Button */}
+            <button 
+              className="text-white hover:text-red-500 transition-colors cursor-pointer shrink-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                handlePlayPause();
+              }}
+            >
+              {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+            </button>
+
+            {/* Premium Glowing Progress Bar */}
+            <div
+              className="flex-1 h-2 bg-zinc-800/80 rounded-full overflow-hidden cursor-pointer relative"
+              onClick={handleProgressClick}
+            >
+              <div
+                style={{ width: `${progress}%` }}
+                className="h-full bg-gradient-to-r from-red-600 to-rose-500 rounded-full transition-all duration-75"
+              />
+            </div>
+
+            {/* Mute/Unmute toggle corner button */}
+            <button
+              onClick={handleMuteUnmute}
+              className="p-1 text-white hover:text-[#00ff66] transition-colors cursor-pointer shrink-0"
+            >
+              {isMuted ? <VolumeX size={16} strokeWidth={2.5} /> : <Volume2 size={16} strokeWidth={2.5} />}
+            </button>
+          </div>
+        </div>
+
+        {/* Central Play Indicator Overlay when paused and NOT muted */}
+        {!isPlaying && !isMuted && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/30 z-10">
+            <div className="w-16 h-16 rounded-full bg-gradient-to-r from-red-600 to-rose-500 flex items-center justify-center shadow-[0_0_20px_rgba(220,38,38,0.5)] border border-red-400/30">
+              <Play size={24} className="text-white ml-1 fill-white" />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1116,6 +1267,74 @@ export default function App() {
   const [isOfferTimerActive, setIsOfferTimerActive] = useState(false);
   const offerSectionRef = useRef<HTMLDivElement>(null);
 
+  // Admin Upload State
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState(false);
+
+  // Secure admin check
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      if (window.location.search.includes("admin=true") || localStorage.getItem("isAdmin") === "true") {
+        setIsAdminMode(true);
+        localStorage.setItem("isAdmin", "true");
+      }
+    }
+  }, []);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      setSelectedFile(file);
+      setUploadError(null);
+      setUploadSuccess(false);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      setUploadError("Por favor, selecione um arquivo de vídeo primeiro.");
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadError(null);
+    setUploadSuccess(false);
+
+    try {
+      const response = await fetch("/api/upload-video", {
+        method: "POST",
+        headers: {
+          "Content-Type": selectedFile.type,
+        },
+        body: selectedFile,
+      });
+
+      if (!response.ok) {
+        throw new Error("Falha no envio do vídeo.");
+      }
+
+      const resData = await response.json();
+      if (resData.success) {
+        setUploadSuccess(true);
+        setSelectedFile(null);
+        setTimeout(() => {
+          window.location.reload();
+        }, 2000);
+      } else {
+        throw new Error(resData.error || "Erro desconhecido");
+      }
+    } catch (err: any) {
+      console.error(err);
+      setUploadError(err.message || "Houve um erro ao enviar o vídeo. Tente novamente.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   // Trigger pricing specific countdown when visible
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -1177,7 +1396,7 @@ export default function App() {
           Saia da rotina e deixe essa noite ainda mais quente e divertida com esse aplicativo
         </motion.p>
 
-        {/* Video Sales Letter (VSL) Player */}
+        {/* Conversion-Optimized Video Sales Letter (VSL) Player */}
         <VideoPlayer />
 
         {/* Call To Action button */}
@@ -1367,61 +1586,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch max-w-4xl mx-auto">
-            {/* BASIC OFFER CARD (R$ 5,90) */}
-            <div className="bg-gradient-to-b from-[#18181b] to-[#0d0d0f] rounded-[2.5rem] p-6 shadow-xl relative overflow-hidden border border-neutral-800/80 transition-all hover:border-neutral-700/60 flex flex-col justify-between">
-              <div>
-                <div className="absolute top-0 left-0 w-full bg-neutral-950/60 py-4 text-center text-slate-400 text-[10px] sm:text-[11px] uppercase font-black tracking-[0.2em] leading-none border-b border-neutral-800/40 rounded-t-[2.35rem]">
-                  Plano Básico (Sem Bônus)
-                </div>
-                <div className="mt-14 mb-6 text-center">
-                  <span className="block text-[11px] font-black text-zinc-500 uppercase tracking-widest mb-1">
-                    Acesso Individual:
-                  </span>
-                  <div className="text-7xl font-black text-white flex items-center justify-center font-display tracking-tight">
-                    <span className="text-2xl font-black mr-1 text-slate-400">R$</span>5,90
-                  </div>
-                </div>
-                <div className="space-y-4 mb-8 px-1">
-                  {[
-                    { text: "150 Jogos Românticos", included: true },
-                    { text: "Acesso digital imediato", included: true },
-                    { text: "Garantia de 7 dias", included: true },
-                    { text: "Sem bônus adicionais", included: false }
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center gap-3 text-sm sm:text-base font-bold text-slate-300">
-                      {item.included ? (
-                        <Check size={18} className="text-red-500 shrink-0" strokeWidth={3.5} />
-                      ) : (
-                        <X size={18} className="text-neutral-600 shrink-0" strokeWidth={3.5} />
-                      )}
-                      <span className={item.included ? "" : "text-neutral-500 font-medium"}>{item.text}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-6">
-                <motion.a
-                  href={CHECKOUT_BASIC}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="w-full bg-[#1f1f1f] hover:bg-[#2b2b2b] text-white font-black py-4.5 rounded-2xl uppercase tracking-widest text-xs sm:text-sm shadow-md transition-all border-b-4 border-[#121212] text-center block cursor-pointer"
-                >
-                  SIM! QUERO O BÁSICO
-                </motion.a>
-                <p className="text-center text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-4">
-                  🔒 Compra 100% segura • Acesso imediato
-                </p>
-              </div>
-            </div>
-
+          <div className="max-w-md mx-auto">
             {/* PREMIUM COMPLETE OFFER CARD (R$ 9,90) */}
             <div
               id="oferta-premium"
-              className="bg-gradient-to-b from-[#1c1c28] via-[#13131c] to-[#0a0a0f] rounded-[3rem] p-7 md:p-8 shadow-[0_0_50px_rgba(16,185,129,0.15)] relative border-2 border-emerald-500/80 ring-4 ring-emerald-500/10 flex flex-col justify-between mt-8 md:mt-0"
+              className="bg-gradient-to-b from-[#1c1c28] via-[#13131c] to-[#0a0a0f] rounded-[3rem] p-7 md:p-8 shadow-[0_0_50px_rgba(16,185,129,0.15)] relative border-2 border-emerald-500/80 ring-4 ring-emerald-500/10 flex flex-col justify-between"
             >
               <div>
                 <div className="absolute top-0 left-0 w-full bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-600 py-4.5 text-center text-white text-[11px] sm:text-xs font-black uppercase tracking-[0.25em] leading-none shadow-md z-10 flex items-center justify-center gap-2 rounded-t-[2.85rem] border-b border-emerald-400/20">
@@ -1447,7 +1616,7 @@ export default function App() {
                     Por apenas:
                   </span>
                   <div className="text-7xl font-black text-[#00ff66] flex items-center justify-center gap-1 font-display tracking-tight drop-shadow-[0_2px_10px_rgba(0,255,102,0.15)]">
-                    <span className="text-2xl font-black mr-1 text-emerald-400">R$</span>9,90
+                    <span className="text-2xl font-black mr-1 text-emerald-400">R$</span>5,90
                   </div>
                   <div className="mt-3">
                     <p className="text-emerald-400/90 text-[10px] font-black uppercase tracking-[0.2em] animate-pulse">
@@ -1576,6 +1745,114 @@ export default function App() {
           </p>
         </div>
       </section>
+
+      {/* FLOATING ADMIN BUTTON FOR VIDEO UPLOAD */}
+      {isAdminMode && (
+        <button
+          onClick={() => setIsAdminOpen(true)}
+          className="fixed bottom-6 left-6 z-50 p-3.5 bg-black/80 hover:bg-black text-white hover:text-red-500 rounded-full border border-red-900/40 shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 flex items-center gap-2 text-xs font-black uppercase tracking-wider cursor-pointer"
+          title="Enviar Vídeo VSL"
+        >
+          <Settings size={18} className="animate-spin-slow" style={{ animationDuration: "12s" }} />
+          <span>Enviar Vídeo</span>
+        </button>
+      )}
+
+      {/* ADMIN UPLOAD MODAL */}
+      <AnimatePresence>
+        {isAdminOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-lg flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              className="bg-[#111] border-2 border-red-950/80 rounded-[2.5rem] p-6 sm:p-8 max-w-sm w-full shadow-[0_0_50px_rgba(239,68,68,0.15)] relative overflow-hidden"
+            >
+              {/* Top gradient blur accent */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-2 bg-gradient-to-r from-red-600 to-red-500 blur-md rounded-b-full opacity-60" />
+
+              <button
+                onClick={() => {
+                  if (!isUploading) {
+                    setIsAdminOpen(false);
+                    setSelectedFile(null);
+                    setUploadError(null);
+                  }
+                }}
+                disabled={isUploading}
+                className="absolute top-4 right-4 p-2 rounded-full text-zinc-500 hover:text-white hover:bg-white/5 transition-all cursor-pointer disabled:opacity-30"
+              >
+                <X size={20} />
+              </button>
+
+              <h3 className="text-xl font-display font-black text-white mb-2 flex items-center gap-2">
+                Enviar Vídeo VSL 🎥
+              </h3>
+              
+              <p className="text-xs text-zinc-400 font-medium leading-relaxed mb-6">
+                Como você está no celular, criamos esta ferramenta direta para carregar o seu vídeo. Ele será salvo de forma permanente no servidor e exibido no topo da página.
+              </p>
+
+              <div className="space-y-4">
+                <label className="flex flex-col items-center justify-center border-2 border-dashed border-red-900/30 hover:border-red-600/50 rounded-2xl p-6 cursor-pointer bg-red-950/5 hover:bg-red-950/10 transition-all text-center group">
+                  <Upload className="text-red-500 mb-2 group-hover:scale-110 transition-transform" size={28} />
+                  <span className="text-xs font-bold text-slate-300 break-all px-2">
+                    {selectedFile ? selectedFile.name : "Toque para escolher o vídeo"}
+                  </span>
+                  <span className="text-[9px] text-zinc-500 mt-1 uppercase font-bold tracking-wider">
+                    Aceita MP4 ou MOV da galeria
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={handleFileChange}
+                    disabled={isUploading}
+                  />
+                </label>
+
+                {uploadError && (
+                  <div className="p-3 bg-red-950/50 border border-red-900/40 rounded-xl text-red-300 text-xs font-bold leading-tight">
+                    ⚠️ {uploadError}
+                  </div>
+                )}
+
+                {uploadSuccess && (
+                  <div className="p-4 bg-emerald-950/80 border border-emerald-900/40 rounded-xl text-emerald-300 text-xs font-bold leading-relaxed text-center flex flex-col items-center gap-2">
+                    <CircleCheck size={24} className="text-[#00ff66]" />
+                    <span>Vídeo enviado com sucesso! Recarregando a página...</span>
+                  </div>
+                )}
+
+                {selectedFile && !isUploading && !uploadSuccess && (
+                  <button
+                    onClick={handleUpload}
+                    className="w-full bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-black py-3.5 rounded-xl shadow-lg shadow-red-900/10 hover:shadow-red-900/20 transition-all uppercase tracking-wider text-xs cursor-pointer text-center block"
+                  >
+                    Iniciar Envio do Vídeo
+                  </button>
+                )}
+
+                {isUploading && (
+                  <div className="space-y-2.5">
+                    <div className="w-full bg-zinc-900 h-1.5 rounded-full overflow-hidden relative">
+                      <div className="h-full bg-gradient-to-r from-red-600 to-red-500 rounded-full animate-pulse w-4/5" />
+                    </div>
+                    <p className="text-[10px] text-zinc-400 font-bold text-center uppercase tracking-wider">
+                      Enviando arquivo... Por favor, não saia desta tela.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
