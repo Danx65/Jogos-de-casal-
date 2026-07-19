@@ -1276,6 +1276,21 @@ export default function App() {
 
   // Secure admin check
   const [isAdminMode, setIsAdminMode] = useState(false);
+  const [footerClicks, setFooterClicks] = useState(0);
+
+  const handleFooterClick = () => {
+    setFooterClicks((prev) => {
+      const nextClicks = prev + 1;
+      if (nextClicks >= 5) {
+        setIsAdminMode(true);
+        localStorage.setItem("isAdmin", "true");
+        setIsAdminOpen(true);
+        return 0;
+      }
+      return nextClicks;
+    });
+  };
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       if (window.location.search.includes("admin=true") || localStorage.getItem("isAdmin") === "true") {
@@ -1740,7 +1755,10 @@ export default function App() {
             <Lock size={20} />
             <Heart size={20} />
           </div>
-          <p className="mt-10 text-[9px] text-slate-500 font-medium">
+          <p 
+            onClick={handleFooterClick}
+            className="mt-10 text-[9px] text-slate-500 font-medium cursor-pointer select-none hover:text-zinc-400 transition-colors"
+          >
             © 2026 150 Jogos de Casal - Todos os direitos reservados.
           </p>
         </div>
