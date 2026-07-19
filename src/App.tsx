@@ -684,9 +684,11 @@ function VideoPlayer() {
   const [isMuted, setIsMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [liveViewers, setLiveViewers] = useState(1284);
+  const [videoSrc, setVideoSrc] = useState("");
+  const [fallbackIndex, setFallbackIndex] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  // Fluctuating live viewers counter to create FOMO and high social proof
+  // Fluctuating live viewers
   useEffect(() => {
     const interval = setInterval(() => {
       setLiveViewers((prev) => {
@@ -697,21 +699,40 @@ function VideoPlayer() {
     return () => clearInterval(interval);
   }, []);
 
+  // Set up video source on mount with cache-buster
   useEffect(() => {
-    if (videoRef.current) {
+    const uploadedTime = localStorage.getItem("videoUploadedTime") || "1";
+    const savedType = localStorage.getItem("adminVideoType") || "local";
+    const savedExternalUrl = localStorage.getItem("adminExternalVideoUrl") || "";
+    const savedVturbId = localStorage.getItem("adminVturbId") || "";
+    const savedLocalVideoUrl = localStorage.getItem("adminLocalVideoUrl") || "/video.mp4";
+
+    if (savedType === "vturb" && savedVturbId) {
+      setVideoSrc("vturb");
+    } else if (savedType === "external" && savedExternalUrl) {
+      setVideoSrc(savedExternalUrl);
+    } else {
+      const baseLocalUrl = savedLocalVideoUrl.split("?")[0];
+      setVideoSrc(`${baseLocalUrl}?v=${uploadedTime}`);
+    }
+  }, []);
+
+  // Dynamically play when src is ready
+  useEffect(() => {
+    if (videoRef.current && videoSrc && videoSrc !== "vturb") {
+      videoRef.current.load();
       videoRef.current.play()
         .then(() => setIsPlaying(true))
         .catch((err) => {
-          console.log("Muted autoplay blocked or waiting for user interaction:", err);
+          console.log("Autoplay waiting for interaction:", err);
           setIsPlaying(false);
         });
     }
-  }, []);
+  }, [videoSrc]);
 
   const handlePlayPause = () => {
     if (!videoRef.current) return;
     if (isMuted) {
-      // First click of a muted autoplay video should unmute and continue
       videoRef.current.muted = false;
       setIsMuted(false);
       videoRef.current.play().then(() => setIsPlaying(true));
@@ -723,7 +744,7 @@ function VideoPlayer() {
     } else {
       videoRef.current.play()
         .then(() => setIsPlaying(true))
-        .catch((err) => console.log("Playback failed:", err));
+        .catch((err) => console.log("Play failed:", err));
     }
   };
 
@@ -758,6 +779,56 @@ function VideoPlayer() {
     }
   };
 
+  // If the video fails to load, gracefully step through high-quality fallbacks!
+  const handleVideoError = () => {
+    console.log("Video loading error for:", videoSrc);
+    const uploadedTime = localStorage.getItem("videoUploadedTime") || "1";
+    const savedLocalVideoUrl = localStorage.getItem("adminLocalVideoUrl") || "/video.mp4";
+    
+    // Fallbacks array
+    const sources = [
+      `${savedLocalVideoUrl.split("?")[0]}?v=${uploadedTime}`,
+      `/video.mp4?v=${uploadedTime}`,
+      "/assets/video.mp4",
+      "https://vjs.zencdn.net/v/oceans.mp4"
+    ];
+
+    if (fallbackIndex < sources.length - 1) {
+      const nextIndex = fallbackIndex + 1;
+      setFallbackIndex(nextIndex);
+      setVideoSrc(sources[nextIndex]);
+    }
+  };
+
+  // If Vturb player is configured, render it
+  const savedVturbId = localStorage.getItem("adminVturbId") || "6a582a8a2cb6517ea29fa75d";
+  if (videoSrc === "vturb") {
+    return (
+      <div className="w-full flex flex-col items-center">
+        <div className="mb-3 flex items-center gap-2 bg-red-950/40 border border-red-900/30 px-4 py-1.5 rounded-full shadow-lg text-red-400 font-black text-[10px] min-[360px]:text-[11px] uppercase tracking-wider animate-pulse">
+          <span className="w-2 h-2 rounded-full bg-red-500 inline-block animate-ping" />
+          <span>🔥 {liveViewers} casais assistindo agora...</span>
+        </div>
+        <div className="my-3 w-full max-w-[400px] mx-auto rounded-3xl overflow-hidden shadow-[0_0_35px_rgba(239,68,68,0.22)] border-2 border-red-800/80 ring-2 ring-red-950/20 bg-black relative aspect-[9/16]">
+          <iframe
+            src={`https://player.converteai.com.br/embed/${savedVturbId}/v4/player.html`}
+            id={`iframe-${savedVturbId}`}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              border: "none",
+            }}
+            allowFullScreen
+            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full flex flex-col items-center">
       {/* Dynamic Urgency / Live Viewers Banner */}
@@ -772,6 +843,8 @@ function VideoPlayer() {
       >
         <video
           ref={videoRef}
+          key={videoSrc}
+          src={videoSrc}
           className="w-full h-full object-cover"
           playsInline
           autoPlay
@@ -782,12 +855,8 @@ function VideoPlayer() {
           onTimeUpdate={handleTimeUpdate}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
-        >
-          {/* Main user uploaded file is served from /video.mp4 or from public/video.mp4 */}
-          <source src="/video.mp4" type="video/mp4" />
-          <source src="/assets/video.mp4" type="video/mp4" />
-          <source src="https://vjs.zencdn.net/v/oceans.mp4" type="video/mp4" />
-        </video>
+          onError={handleVideoError}
+        />
 
         {/* Ambient Dark Overlays */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
@@ -1271,8 +1340,14 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+
+  // Dynamic Video Config States
+  const [adminVideoType, setAdminVideoType] = useState<"local" | "external" | "vturb">("local");
+  const [adminExternalVideoUrl, setAdminExternalVideoUrl] = useState("");
+  const [adminVturbId, setAdminVturbId] = useState("");
 
   // Secure admin check
   const [isAdminMode, setIsAdminMode] = useState(false);
@@ -1297,6 +1372,14 @@ export default function App() {
         setIsAdminMode(true);
         localStorage.setItem("isAdmin", "true");
       }
+      
+      const savedType = localStorage.getItem("adminVideoType") as "local" | "external" | "vturb" || "local";
+      const savedExternalUrl = localStorage.getItem("adminExternalVideoUrl") || "";
+      const savedVturbId = localStorage.getItem("adminVturbId") || "";
+
+      setAdminVideoType(savedType);
+      setAdminExternalVideoUrl(savedExternalUrl);
+      setAdminVturbId(savedVturbId);
     }
   }, []);
 
@@ -1309,45 +1392,68 @@ export default function App() {
     }
   };
 
-  const handleUpload = async () => {
+  const handleUpload = () => {
     if (!selectedFile) {
       setUploadError("Por favor, selecione um arquivo de vídeo primeiro.");
       return;
     }
 
+    const fileName = selectedFile.name || "video.mp4";
+    const ext = fileName.split(".").pop() || "mp4";
+
     setIsUploading(true);
+    setUploadProgress(0);
     setUploadError(null);
     setUploadSuccess(false);
 
-    try {
-      const response = await fetch("/api/upload-video", {
-        method: "POST",
-        headers: {
-          "Content-Type": selectedFile.type,
-        },
-        body: selectedFile,
-      });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/upload-video?ext=${ext}`, true);
+    xhr.setRequestHeader("Content-Type", selectedFile.type);
 
-      if (!response.ok) {
-        throw new Error("Falha no envio do vídeo.");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        const percentComplete = Math.round((event.loaded / event.total) * 100);
+        setUploadProgress(percentComplete);
       }
+    };
 
-      const resData = await response.json();
-      if (resData.success) {
-        setUploadSuccess(true);
-        setSelectedFile(null);
-        setTimeout(() => {
-          window.location.reload();
-        }, 2000);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const resData = JSON.parse(xhr.responseText);
+          if (resData.success) {
+            setUploadSuccess(true);
+            setSelectedFile(null);
+            localStorage.setItem("videoUploadedTime", Date.now().toString());
+            localStorage.setItem("adminVideoType", "local"); // default back to local on direct upload
+            localStorage.setItem("adminLocalVideoUrl", resData.url); // save the returned dynamic URL path!
+            setTimeout(() => {
+              window.location.reload();
+            }, 2000);
+          } else {
+            setUploadError(resData.error || "Erro desconhecido ao salvar o vídeo.");
+            setIsUploading(false);
+          }
+        } catch (e) {
+          setUploadError("Resposta inválida do servidor.");
+          setIsUploading(false);
+        }
       } else {
-        throw new Error(resData.error || "Erro desconhecido");
+        if (xhr.status === 413) {
+          setUploadError("O vídeo é muito grande para envio direto (limite do servidor). Por favor, reduza o tamanho ou use a aba 'Link MP4' ou 'Vturb JS' para rodar sem falhas!");
+        } else {
+          setUploadError(`Falha no envio (Status: ${xhr.status}). Se o arquivo for grande, prefira usar a aba 'Link MP4' ou 'Vturb JS'!`);
+        }
+        setIsUploading(false);
       }
-    } catch (err: any) {
-      console.error(err);
-      setUploadError(err.message || "Houve um erro ao enviar o vídeo. Tente novamente.");
-    } finally {
+    };
+
+    xhr.onerror = () => {
+      setUploadError("Erro de conexão ao enviar o vídeo. Verifique sua internet ou tente usar a aba 'Link MP4' ou 'Vturb JS'!");
       setIsUploading(false);
-    }
+    };
+
+    xhr.send(selectedFile);
   };
 
   // Trigger pricing specific countdown when visible
@@ -1789,7 +1895,7 @@ export default function App() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="bg-[#111] border-2 border-red-950/80 rounded-[2.5rem] p-6 sm:p-8 max-w-sm w-full shadow-[0_0_50px_rgba(239,68,68,0.15)] relative overflow-hidden"
+              className="bg-[#111] border-2 border-red-950/80 rounded-[2.5rem] p-6 sm:p-8 max-w-md w-full shadow-[0_0_50px_rgba(239,68,68,0.15)] relative overflow-hidden"
             >
               {/* Top gradient blur accent */}
               <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-2 bg-gradient-to-r from-red-600 to-red-500 blur-md rounded-b-full opacity-60" />
@@ -1809,30 +1915,170 @@ export default function App() {
               </button>
 
               <h3 className="text-xl font-display font-black text-white mb-2 flex items-center gap-2">
-                Enviar Vídeo VSL 🎥
+                Painel do Vídeo VSL 🎥
               </h3>
               
               <p className="text-xs text-zinc-400 font-medium leading-relaxed mb-6">
-                Como você está no celular, criamos esta ferramenta direta para carregar o seu vídeo. Ele será salvo de forma permanente no servidor e exibido no topo da página.
+                Escolha o método para carregar ou integrar o seu vídeo de vendas no topo da página.
               </p>
 
+              {/* TABS SELECTOR */}
+              <div className="grid grid-cols-3 gap-1 bg-zinc-950 p-1.5 rounded-xl border border-zinc-900 mb-6">
+                <button
+                  type="button"
+                  onClick={() => setAdminVideoType("local")}
+                  className={`py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
+                    adminVideoType === "local"
+                      ? "bg-red-950/40 border border-red-900/30 text-red-500 shadow-md"
+                      : "text-zinc-400 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  Upload File
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminVideoType("external")}
+                  className={`py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
+                    adminVideoType === "external"
+                      ? "bg-red-950/40 border border-red-900/30 text-red-500 shadow-md"
+                      : "text-zinc-400 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  Link MP4
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminVideoType("vturb")}
+                  className={`py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
+                    adminVideoType === "vturb"
+                      ? "bg-red-950/40 border border-red-900/30 text-red-500 shadow-md"
+                      : "text-zinc-400 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  Vturb JS
+                </button>
+              </div>
+
               <div className="space-y-4">
-                <label className="flex flex-col items-center justify-center border-2 border-dashed border-red-900/30 hover:border-red-600/50 rounded-2xl p-6 cursor-pointer bg-red-950/5 hover:bg-red-950/10 transition-all text-center group">
-                  <Upload className="text-red-500 mb-2 group-hover:scale-110 transition-transform" size={28} />
-                  <span className="text-xs font-bold text-slate-300 break-all px-2">
-                    {selectedFile ? selectedFile.name : "Toque para escolher o vídeo"}
-                  </span>
-                  <span className="text-[9px] text-zinc-500 mt-1 uppercase font-bold tracking-wider">
-                    Aceita MP4 ou MOV da galeria
-                  </span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    className="hidden"
-                    onChange={handleFileChange}
-                    disabled={isUploading}
-                  />
-                </label>
+                {/* TAB 1: LOCAL DIRECT FILE UPLOAD */}
+                {adminVideoType === "local" && (
+                  <div className="space-y-4">
+                    <label className="flex flex-col items-center justify-center border-2 border-dashed border-red-900/30 hover:border-red-600/50 rounded-2xl p-6 cursor-pointer bg-red-950/5 hover:bg-red-950/10 transition-all text-center group">
+                      <Upload className="text-red-500 mb-2 group-hover:scale-110 transition-transform" size={28} />
+                      <span className="text-xs font-bold text-slate-300 break-all px-2">
+                        {selectedFile ? selectedFile.name : "Toque para escolher o vídeo"}
+                      </span>
+                      <span className="text-[9px] text-zinc-500 mt-1 uppercase font-bold tracking-wider">
+                        Aceita MP4 ou MOV da galeria
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={handleFileChange}
+                        disabled={isUploading}
+                      />
+                    </label>
+
+                    <div className="bg-red-950/20 border border-red-900/20 rounded-xl p-3.5 space-y-2 text-[11px] text-zinc-400 leading-relaxed font-medium">
+                      <p className="text-zinc-300 font-bold flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-red-400">
+                        <span>⚠️ Dicas importantes de vídeo:</span>
+                      </p>
+                      <ul className="list-disc list-inside space-y-1.5 pl-0.5">
+                        <li><strong className="text-zinc-200">Limite de tamanho:</strong> Envie vídeos de até 10MB. Se for maior ou a rede falhar, use as outras duas abas!</li>
+                        <li><strong className="text-zinc-200">Incompatibilidade do iPhone (.mov):</strong> Celulares Android e PCs Windows muitas vezes não conseguem rodar arquivos <code className="text-red-400">.mov</code> nativamente (fica tela preta). <strong className="text-red-400">Dê preferência para arquivos .mp4!</strong></li>
+                        <li><strong className="text-zinc-200">Alternativa profissional:</strong> A aba <strong className="text-zinc-200">Vturb JS</strong> é o padrão do mercado de VSL no Brasil por carregar o vídeo instantaneamente.</li>
+                      </ul>
+                    </div>
+
+                    {selectedFile && !isUploading && !uploadSuccess && (
+                      <button
+                        onClick={handleUpload}
+                        className="w-full bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-black py-3.5 rounded-xl shadow-lg shadow-red-900/10 hover:shadow-red-900/20 transition-all uppercase tracking-wider text-xs cursor-pointer text-center block"
+                      >
+                        Iniciar Envio do Vídeo
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 2: EXTERNAL DIRECT VIDEO LINK */}
+                {adminVideoType === "external" && (
+                  <div className="space-y-4">
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase font-black tracking-wider text-zinc-400">
+                        Link Direto do Vídeo (.mp4)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="Ex: https://meusite.com/video.mp4"
+                        value={adminExternalVideoUrl}
+                        onChange={(e) => setAdminExternalVideoUrl(e.target.value)}
+                        className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-red-800 focus:ring-1 focus:ring-red-800 transition-all"
+                      />
+                    </div>
+
+                    {!uploadSuccess && (
+                      <button
+                        onClick={() => {
+                          if (!adminExternalVideoUrl) {
+                            setUploadError("Por favor, insira o link do vídeo.");
+                            return;
+                          }
+                          setUploadError(null);
+                          localStorage.setItem("adminVideoType", "external");
+                          localStorage.setItem("adminExternalVideoUrl", adminExternalVideoUrl);
+                          setUploadSuccess(true);
+                          setTimeout(() => {
+                            window.location.reload();
+                          }, 1500);
+                        }}
+                        className="w-full bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-black py-3.5 rounded-xl shadow-lg hover:shadow-red-900/20 transition-all uppercase tracking-wider text-xs cursor-pointer text-center block"
+                      >
+                        Salvar e Usar Link Direto
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 3: VTURB JS EMBED INTEGRATION */}
+                {adminVideoType === "vturb" && (
+                  <div className="space-y-4">
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase font-black tracking-wider text-zinc-400">
+                        Vturb ID do Player (ConverteAI)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ex: 6a582a8a2cb6517ea29fa75d"
+                        value={adminVturbId}
+                        onChange={(e) => setAdminVturbId(e.target.value)}
+                        className="w-full px-4 py-3 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-red-800 focus:ring-1 focus:ring-red-800 transition-all"
+                      />
+                    </div>
+
+                    {!uploadSuccess && (
+                      <button
+                        onClick={() => {
+                          if (!adminVturbId) {
+                            setUploadError("Por favor, insira o ID do player Vturb.");
+                            return;
+                          }
+                          setUploadError(null);
+                          localStorage.setItem("adminVideoType", "vturb");
+                          localStorage.setItem("adminVturbId", adminVturbId);
+                          setUploadSuccess(true);
+                          setTimeout(() => {
+                            window.location.reload();
+                          }, 1500);
+                        }}
+                        className="w-full bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-black py-3.5 rounded-xl shadow-lg hover:shadow-red-900/20 transition-all uppercase tracking-wider text-xs cursor-pointer text-center block"
+                      >
+                        Salvar e Usar Vturb Player
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {uploadError && (
                   <div className="p-3 bg-red-950/50 border border-red-900/40 rounded-xl text-red-300 text-xs font-bold leading-tight">
@@ -1843,26 +2089,24 @@ export default function App() {
                 {uploadSuccess && (
                   <div className="p-4 bg-emerald-950/80 border border-emerald-900/40 rounded-xl text-emerald-300 text-xs font-bold leading-relaxed text-center flex flex-col items-center gap-2">
                     <CircleCheck size={24} className="text-[#00ff66]" />
-                    <span>Vídeo enviado com sucesso! Recarregando a página...</span>
+                    <span>Configuração atualizada com sucesso! Recarregando...</span>
                   </div>
-                )}
-
-                {selectedFile && !isUploading && !uploadSuccess && (
-                  <button
-                    onClick={handleUpload}
-                    className="w-full bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-black py-3.5 rounded-xl shadow-lg shadow-red-900/10 hover:shadow-red-900/20 transition-all uppercase tracking-wider text-xs cursor-pointer text-center block"
-                  >
-                    Iniciar Envio do Vídeo
-                  </button>
                 )}
 
                 {isUploading && (
                   <div className="space-y-2.5">
-                    <div className="w-full bg-zinc-900 h-1.5 rounded-full overflow-hidden relative">
-                      <div className="h-full bg-gradient-to-r from-red-600 to-red-500 rounded-full animate-pulse w-4/5" />
+                    <div className="w-full bg-zinc-950 h-3 rounded-full overflow-hidden relative border border-zinc-900 p-0.5">
+                      <div 
+                        className="h-full bg-gradient-to-r from-red-600 to-red-500 rounded-full transition-all duration-300"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
                     </div>
-                    <p className="text-[10px] text-zinc-400 font-bold text-center uppercase tracking-wider">
-                      Enviando arquivo... Por favor, não saia desta tela.
+                    <p className="text-[10px] text-zinc-300 font-bold text-center uppercase tracking-wider flex justify-between px-1">
+                      <span>Enviando arquivo...</span>
+                      <span className="text-red-500">{uploadProgress}%</span>
+                    </p>
+                    <p className="text-[9px] text-zinc-500 text-center uppercase tracking-wider">
+                      Não feche esta página até completar 100%!
                     </p>
                   </div>
                 )}

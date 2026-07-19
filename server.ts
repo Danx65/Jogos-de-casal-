@@ -13,28 +13,30 @@ async function startServer() {
     fs.mkdirSync(publicDir, { recursive: true });
   }
 
-  // Handle raw video uploads up to 100MB
+  // Handle raw video uploads up to 100MB with preserved file extension
   app.post("/api/upload-video", (req, res) => {
-    const videoPath = path.join(publicDir, "video.mp4");
+    const ext = (req.query.ext as string || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const filename = `video.${ext}`;
+    const videoPath = path.join(publicDir, filename);
     const writeStream = fs.createWriteStream(videoPath);
 
-    console.log("Iniciando recebimento de upload do vídeo...");
+    console.log(`Iniciando recebimento de upload do vídeo: ${filename} (Tipo: ${req.headers["content-type"]})`);
 
     req.pipe(writeStream);
 
     writeStream.on("finish", () => {
-      console.log("Vídeo salvo com sucesso em public/video.mp4!");
-      res.json({ success: true, url: "/video.mp4" });
+      console.log(`Vídeo salvo com sucesso em public/${filename}!`);
+      res.json({ success: true, url: `/${filename}` });
     });
 
     req.on("error", (err) => {
       console.error("Erro no stream do request:", err);
-      res.status(500).json({ error: "Erro ao receber o arquivo" });
+      res.status(500).json({ error: "Erro ao receber o arquivo no servidor. Conexão interrompida." });
     });
 
     writeStream.on("error", (err) => {
       console.error("Erro ao escrever arquivo de vídeo:", err);
-      res.status(500).json({ error: "Erro ao salvar o arquivo" });
+      res.status(500).json({ error: "Erro ao salvar o arquivo no disco do servidor." });
     });
   });
 
